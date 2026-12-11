@@ -59,6 +59,10 @@ const PS5_GAIN: [u8; 5] = [0xba, 0x79, 0xf1, 0x2a, 0xe4];
 static BASE: AtomicUsize = AtomicUsize::new(0);
 static ORIGINAL: AtomicUsize = AtomicUsize::new(0);
 static HOOKED: AtomicBool = AtomicBool::new(false);
+#[cfg(windows)]
+static ROAD_LAYERS_HOOKED: AtomicBool = AtomicBool::new(false);
+#[cfg(windows)]
+static ROAD_LAYERS_ACTIVE: AtomicBool = AtomicBool::new(false);
 
 /// Stereo frames from the mixer to the player.
 static RING: Mutex<VecDeque<[f32; 2]>> = Mutex::new(VecDeque::new());
@@ -94,8 +98,73 @@ pub(super) unsafe fn install(base: usize, size: usize) -> Result<(), String> {
     if let Err(error) = unsafe { super::speaker::install(base, size) } {
         tracing::warn!(%error, "controller speaker routing unavailable");
     }
+    #[cfg(windows)]
+    if let Err(error) = unsafe { install_road_layers(base, size) } {
+        tracing::warn!(%error, "DualSense: PS5 road layers unavailable");
+    }
     HOOKED.store(true, Ordering::Release);
     Ok(())
+}
+
+/// Port the audio category gate from LarpCity #3116. Keep the title's enabled
+/// path and let an active USB endpoint enable the otherwise muted path.
+#[cfg(windows)]
+unsafe fn install_road_layers(base: usize, size: usize) -> Result<(), String> {
+    const GATE: usize = 0x43_b9de;
+    const ONE: usize = 0x5fc_6ed8;
+    const ORIGINAL_GATE: [u8; 18] = [
+        0x84, 0xc0, 0x75, 0x06, 0xc5, 0xf8, 0x57, 0xc0, 0xeb, 0x08,
+        0xc5, 0xfa, 0x10, 0x05, 0xe8, 0xb4, 0xb8, 0x05,
+    ];
+    if std::env::var("LARP_HAPTICS_PS5_LAYERS").is_ok_and(|v| v.trim() == "0") {
+        return Ok(());
+    }
+    if GATE + ORIGINAL_GATE.len() > size || ONE + size_of::<f32>() > size {
+        return Err("road-layer gate is outside the mapped image".into());
+    }
+
+    // Preserve RAX and the flags from the original test. Use the title's
+    // 1.0 constant when either the original test or the USB gate allows it.
+    let mut stub = vec![0x84, 0xc0, 0x9c, 0x50, 0x75, 0x15, 0x48, 0xb8];
+    stub.extend_from_slice(&(ROAD_LAYERS_ACTIVE.as_ptr() as u64).to_le_bytes());
+    stub.extend_from_slice(&[
+        0x80, 0x38, 0x00, 0x75, 0x06, // cmp byte [rax], 0; jne load_one
+        0xc5, 0xf8, 0x57, 0xc0, 0xeb, 0x0e, // zero xmm0; jmp restore
+        0x48, 0xb8, // load_one: mov rax, title constant address
+    ]);
+    stub.extend_from_slice(&((base + ONE) as u64).to_le_bytes());
+    stub.extend_from_slice(&[0xc5, 0xfa, 0x10, 0x00, 0x58, 0x9d, 0xc3]);
+    // SAFETY: the caller has exclusive access to the mapped image and the
+    // displaced instructions are compared by call_stub before writing.
+    unsafe { larp_loader::call_stub(base + GATE, &ORIGINAL_GATE, &stub) }
+        .map_err(|e| e.to_string())?;
+    ROAD_LAYERS_HOOKED.store(true, Ordering::Release);
+    Ok(())
+}
+
+#[cfg(windows)]
+struct RoadLayerEndpoint(bool);
+
+#[cfg(windows)]
+impl RoadLayerEndpoint {
+    fn start(channels: usize) -> Self {
+        let active = channels == 4 && ROAD_LAYERS_HOOKED.load(Ordering::Acquire);
+        if active {
+            ROAD_LAYERS_ACTIVE.store(true, Ordering::Release);
+            tracing::info!(active, "DualSense: PS5 road layers");
+        }
+        Self(active)
+    }
+}
+
+#[cfg(windows)]
+impl Drop for RoadLayerEndpoint {
+    fn drop(&mut self) {
+        if self.0 {
+            ROAD_LAYERS_ACTIVE.store(false, Ordering::Release);
+            tracing::info!(active = false, "DualSense: PS5 road layers");
+        }
+    }
 }
 
 /// The `PadHaptics` group, once the title has made it.
@@ -605,6 +674,7 @@ mod player {
             let render: IAudioRenderClient = client.GetService()?;
             client.Start()?;
             let _speaker_endpoint = speaker::Endpoint::start(rate, channels);
+            let _road_layers = super::RoadLayerEndpoint::start(channels);
             PLAYING.store(true, Ordering::Release);
             tracing::info!("DualSense: haptics: playing on \"{name}\" channels 3 and 4, nothing above 1.5 kHz (as the PS5 sends them)");
             let mut band = Band::new();
