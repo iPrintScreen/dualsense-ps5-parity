@@ -35,6 +35,7 @@ mod haptics;
 mod limiter;
 mod notch;
 mod rumble;
+pub(super) mod speaker;
 mod trigger;
 mod vehicle;
 mod watch;
@@ -58,7 +59,7 @@ pub(super) const SDL_PS5: c_int = 6;
 type Trigger = [u8; 11];
 
 /// The light bar while the title has set no colour, or has reset it (a
-/// type 2 effect, `scePadResetLightBar` on the PS5): off, as GTA VI on a
+/// type 2 effect, `scePadResetLightBar` on the PS5): off, as the title on a
 /// PS5 leaves it until it sets one (the player LED stays as SDL lit it).
 /// SDL lights it in the player's colour when it opens the pad; the first
 /// report puts it out.
@@ -119,7 +120,7 @@ static BASE: AtomicUsize = AtomicUsize::new(0);
 
 /// Places the hooks in the title image at `base` (the build whose hash is
 /// `blake3_hex`), before the title runs.
-pub fn install(blake3_hex: &str, base: usize) {
+pub fn install(blake3_hex: &str, base: usize, size: usize) {
     if !enabled() {
         tracing::info!("DualSense: off (LARP_DUALSENSE=0)");
         return;
@@ -136,7 +137,7 @@ pub fn install(blake3_hex: &str, base: usize) {
         ("R2 notch", unsafe { notch::install(base) }),
         ("adaptive speed limiter", unsafe { limiter::install(base) }),
         ("PS5 motor levels", unsafe { rumble::install(base) }),
-        ("haptics", unsafe { haptics::install(base) }),
+        ("haptics", unsafe { haptics::install(base, size) }),
         ("engine haptics settings", unsafe { vehicle::install(base) }),
     ];
     for (what, result) in placed {
@@ -323,6 +324,7 @@ struct Sent {
     heavy: u8,
     light: u8,
     title: Title,
+    speaker: bool,
 }
 
 /// The reports for one open DualSense.
@@ -333,9 +335,14 @@ pub(super) struct Output {
     pending: Option<Sent>,
     /// After a refusal, when to try again.
     retry: Option<Instant>,
+    wired: bool,
 }
 
 impl Output {
+    pub(super) fn with_usb_speaker(wired: bool) -> Self {
+        Self { wired, ..Self::default() }
+    }
+
     /// The report for the title's motor levels (heavy, light; 0..65535) and
     /// its trigger and light bar effects, when it differs from the last one
     /// sent.
@@ -347,6 +354,7 @@ impl Output {
             heavy: motor_byte(heavy),
             light: motor_byte(light),
             title: *lock(&TITLE),
+            speaker: self.wired && OPEN.load(Ordering::Acquire) == 1 && speaker::wants_hid(),
         };
         if self.sent == Some(now) {
             return None;
@@ -354,16 +362,25 @@ impl Output {
         let before = self.sent.map(|s| s.title).unwrap_or_default();
         self.pending = Some(now);
         stats::sent(now.heavy, now.light);
-        Some(effects(
+        let mut report = effects(
             now.heavy,
             now.light,
             resolve(before.left, now.title.left),
             resolve(before.right, now.title.right),
             now.title.lightbar.unwrap_or(LIGHTBAR_OFF),
-        ))
+        );
+        if now.speaker || self.sent.is_some_and(|sent| sent.speaker) {
+            speaker::set_hid(&mut report, now.speaker);
+        }
+        Some(report)
     }
 
     pub(super) fn delivered(&mut self) {
+        if self.wired && let Some(pending) = self.pending
+            && (pending.speaker || self.sent.is_some_and(|sent| sent.speaker))
+        {
+            speaker::hid_ready(pending.speaker);
+        }
         self.sent = self.pending.take().or(self.sent);
         self.retry = None;
     }
@@ -373,6 +390,14 @@ impl Output {
     pub(super) fn refused(&mut self) {
         self.pending = None;
         self.retry = Some(Instant::now() + Duration::from_secs(1));
+    }
+}
+
+impl Drop for Output {
+    fn drop(&mut self) {
+        if self.sent.is_some_and(|sent| sent.speaker) {
+            speaker::hid_ready(false);
+        }
     }
 }
 
@@ -436,8 +461,13 @@ pub fn release() {
     // A report SDL is writing now goes before ours.
     std::thread::sleep(Duration::from_millis(20));
     let block = effects(0, 0, trigger::OFF, trigger::OFF, LIGHTBAR_SYSTEM);
+    speaker::hid_ready(false);
     for pad in lock(&PADS).iter() {
-        let report = report(&block, pad.bluetooth);
+        let mut final_block = block;
+        if !pad.bluetooth && speaker::installed() {
+            speaker::set_hid(&mut final_block, false);
+        }
+        let report = report(&final_block, pad.bluetooth);
         // SAFETY: SDL's HID calls, with a terminated path and our buffer.
         unsafe {
             let device = (hid.open)(pad.path.as_ptr());
@@ -560,7 +590,8 @@ mod tests {
     fn output_sends_changes_only() {
         let mut out = Output::default();
         let first = out.next((0, 0)).expect("the first report");
-        assert_eq!(first[..4], [0x01, 0x40, 0, 0]);
+        // The existing report always enables light-bar control.
+        assert_eq!(first[..4], [0x01, 0x44, 0, 0]);
         out.delivered();
         assert!(out.next((0, 0)).is_none());
         // 0x8000 is byte 127; 0x8001 is the same byte: no new report.

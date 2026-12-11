@@ -1,4 +1,4 @@
-//! `d3d12_xs.dll`: virtual memory setup, device creation, root signature
+//! Console graphics exports: virtual memory setup, device creation, root signature
 //! serialization. The device and everything it creates live in
 //! `larp-gpu`.
 

@@ -100,7 +100,7 @@ fn copy_truncated<T: Copy + Default>(text: &[T], out: &mut [T]) -> u32 {
 const ERROR_INSUFFICIENT_BUFFER: u32 = 122;
 
 /// Console-only DLLs we implement load as a pseudo handle (titles load
-/// `xgameruntime.dll` this way), the title's DLLs as the images we map
+/// its runtime library this way), the title's DLLs as the images we map
 /// (on first use if nothing imports them); anything else loads on the host.
 pub extern "system" fn LoadLibraryExA(
     name: *const u8,

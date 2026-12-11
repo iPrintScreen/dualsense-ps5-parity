@@ -1,4 +1,4 @@
-//! VI Save Transfer: moves GTA VI saves between decrypted PS5 saves and the
+//! VI Save Transfer: moves game saves between decrypted PS5 saves and the
 //! LARP (CNF) launcher.
 
 #![cfg_attr(windows, windows_subsystem = "windows")]

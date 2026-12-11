@@ -221,7 +221,7 @@ pub fn run(
     crate::mips::install(&hash, image.base()).map_err(anyhow::Error::msg)?;
     crate::hooks::streamed_final(&hash, image.base());
     larp_hle::mouselook::install_for(&hash, image.base());
-    larp_hle::modules::gameinput::install_dualsense(&hash, image.base());
+    larp_hle::modules::gameinput::install_dualsense(&hash, image.base(), image.info().size_of_image as usize);
     crate::hooks::render_phases(&hash, image.base());
     crate::hooks::render_phases_create(&hash, image.base());
     crate::hooks::reflex(&hash, image.base());
@@ -261,7 +261,7 @@ pub fn run(
 }
 
 /// The title's calls into the console's ray-tracing structure builder
-/// (`XboxBvhBuilder.dll`) go to `larp_gpu::bvh`, which answers the prebuild with the host's
+/// from the platform BVH builder go to `larp_gpu::bvh`, which answers the prebuild with the host's
 /// sizes and the build, rehydrate and copy calls with host structures alone (the prebuild with
 /// the DLL's own when the host has no ray tracing), and the title's structure memory is the
 /// layer's buffers (`crate::hooks::bvh_memory`). Only if all four imports are there and both

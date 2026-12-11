@@ -2,7 +2,7 @@
 //! DualSense's 11 bytes for each.
 //!
 //! The kinds and their values are the PS5 build's (its effect handler
-//! `0x1685c30` in the eboot): kind 2 resets a trigger (mode 0, off), kinds
+//! `0x1685c30` in the PS5 build): kind 2 resets a trigger (mode 0, off), kinds
 //! 3, 4, 5, 7, 8 and 9 are `scePadSetTriggerEffect` modes 1 to 6 (feedback,
 //! weapon, vibration, multiple-position feedback, slope feedback,
 //! multiple-position vibration) with the parameter bytes in that order;

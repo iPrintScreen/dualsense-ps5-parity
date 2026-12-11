@@ -1,7 +1,7 @@
 # DualSense PS5 Parity for LARP (CNF)
 
-This package turns the CNF build of LARP into a PS5-style GTA VI. It plays the
-Xbox build of the game, but with PS5 saves and the PS5's DualSense behaviour.
+This patch adds PS5 save support and PS5-style DualSense behaviour to the
+Xbox build running in CNF.
 
 | Feature | What you get |
 |---|---|
@@ -16,9 +16,8 @@ Xbox build of the game, but with PS5 saves and the PS5's DualSense behaviour.
 Everything was checked against the PS5 build's code and recordings from a real
 PS5, not tuned by feel.
 
-**Tested with:** a DualSense Edge plugged in by USB, and GTA VI "Xbox Series
-master" (exe hash `b99f876b…`). Bluetooth has not been tested; the haptics play
-through the controller's USB audio, so use a cable.
+**Tested with** a DualSense Edge over USB and the Xbox Series build with hash
+`b99f876b…`. Haptics use the controller's USB audio. Bluetooth testing is pending.
 
 ---
 
@@ -34,12 +33,18 @@ VI Save Transfer\       the save transfer app (PS5 saves to LARP and back)
 
 ## Setup (one time)
 
+### USB controller speaker
+
+The onboard speaker plays the mono controller mix on USB channel 2, including police dispatch when the speaker route is active. The grip actuators continue to use channels 3–4. Run with a wired DualSense or Edge using a four-channel USB playback endpoint.
+
+Set `LARP_DS_SPEAKER=0` in the launch environment to disable controller speaker routing. `LARP_DS_SPEAKER_GAIN` adjusts only the speaker level in dB, with a default of −6 and a range of −24 to +6. Restart the runner after changing either value.
+
 ### Step 1: Install the build tools
 
 1. **Visual Studio Build Tools.** Download "Build Tools for Visual Studio" from
    https://visualstudio.microsoft.com/downloads/ (under "Tools for Visual Studio").
    In the installer, tick **"Desktop development with C++"**, install, then reboot.
-2. **Rust.** Download `rustup-init.exe` from https://rustup.rs, run it, and press
+2. **Rust.** Download the Rust installer from https://rustup.rs, run it, and press
    Enter to accept the defaults. The source pins the Rust version it needs.
 Open a new PowerShell and check that each of these prints a version:
 
@@ -80,7 +85,7 @@ Afterwards, this folder must exist:
    ```
 
 3. When it finishes with "Finished `release` profile" and no red `error:` lines,
-   copy `<source folder>\target\release\larp.exe` over `<CNF folder>\bin\larp.exe`.
+   copy the built runner from the source release output into the CNF binary directory, replacing the runner there.
 
 ### Step 5: Configure the launcher
 
@@ -127,17 +132,16 @@ DualSense: connected; the PS5 build's triggers, light bar, rumble and haptics
 DualSense: haptics: playing on "Speakers (DualSense ...)"
 ```
 
-If the `DualSense:` lines are missing, the patch is not in the `larp.exe` you
+If the `DualSense:` lines are missing, the patch is missing from the runner you
 are running: redo steps 3 and 4.
 
 ---
 
 ## Bringing over PS5 saves
 
-1. **Decrypt** your PS5 GTA VI save, for example with Garlic Saves on a jailbroken
-   PS5. You need the decrypted folder, such as `sdimg_SAVEDATASARC0002`, which
-   contains `chives.dat` and a `SARCxxxx` file.
-2. **Open `VI Save Transfer.exe`** and set the folders under **Options**: the CNF
+1. **Decrypt** your PS5 save, for example with Garlic Saves on a jailbroken
+   PS5. Select the decrypted export folder containing the save metadata and archive.
+2. **Open VI Save Transfer** and set the folders under **Options**: the CNF
    save folder (choosing the CNF folder itself works; it finds the slots), the
    folder with your decrypted PS5 saves, and the output folders. PS5 to LARP
    writes into the CNF save folder by default.
@@ -173,7 +177,7 @@ Add any of these to `launch.ps1` the same way as in step 5:
 
 - **The build fails:** copy the first red `error:` line. It is almost always a
   missing tool from step 1.
-- **"prompts … unknown build, cannot place hook":** your game exe is a different
+- **"prompts … unknown build, cannot place hook":** your installed game is a different
   version from the one this was made for (`b99f876b…`).
 - **No haptics, but triggers and rumble work:** check step 6, and that the
   controller is plugged in by USB.
@@ -190,7 +194,7 @@ The files in `source-files\` replace or add to the CNF source:
 |---|---|
 | PS5 saves (`LARP_PATCH`) and the launch hooks | `apps/larp/src/run.rs` |
 | PlayStation icons | `crates/larp-core/src/{lib,pad}.rs`, `crates/larp-formats/src/{lib,gfx}.rs`, `crates/larp-game/Cargo.toml`, `crates/larp-game/src/{lib,prompts}.rs`, `crates/larp-game/src/prompts/{font,hook,playstation}.rs`, `crates/larp-loader/src/{lib,windows}.rs` |
-| DualSense (new module) | `crates/larp-hle/src/modules/gameinput/dualsense/` (mod, haptics, trigger, notch, rumble, vehicle, watch) |
+| DualSense (new module) | `crates/larp-hle/src/modules/gameinput/dualsense/` (mod, haptics, limiter, notch, rumble, speaker, trigger, vehicle, watch) |
 | DualSense hookup | `crates/larp-hle/Cargo.toml`, `crates/larp-hle/src/modules/{gameinput,d3d12x,kernel,lifecycle}.rs`, `crates/larp-hle/src/modules/gameinput/sdl.rs` |
 | Lock file | `Cargo.lock` (adds `windows` to larp-hle's dependencies) |
 

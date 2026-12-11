@@ -1,4 +1,4 @@
-//! `gameinput.dll`: input devices from the host. The title gets two: one
+//! GameInput exports for host input devices. The title gets two: one
 //! gamepad and the keyboard, both connected from the start to the end.
 //!
 //! The host's pads (host slots 0-3) come from SDL3 when its DLL is there

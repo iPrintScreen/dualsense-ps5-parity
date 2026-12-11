@@ -14,7 +14,7 @@
 //!   (`0x144e59960`, on the title's mixer thread) copies the group's two
 //!   channels each frame; a thread of ours plays them on channels 3 and 4
 //!   (the actuators) of the pad's 4-channel USB audio endpoint through
-//!   WASAPI. Channels 1 and 2 (the pad's speaker) stay silent.
+//!   WASAPI. The speaker has its own mono mix and uses USB channel 2.
 //! - What the actuators get: the DualSense runs its actuators from 3 kHz
 //!   samples and takes every 16th sample of the 48 kHz USB stream without
 //!   filtering it first (DS5Dongle's measurement: tones above 1.5 kHz fold
@@ -70,7 +70,7 @@ const BACKLOG: usize = 2400;
 /// # Safety
 /// The image of `crate::mouselook::BUILD` is mapped at `base` and no title
 /// code runs yet.
-pub(super) unsafe fn install(base: usize) -> Result<(), String> {
+pub(super) unsafe fn install(base: usize, size: usize) -> Result<(), String> {
     // SAFETY: the caller's; mapped code.
     let name = unsafe { std::ptr::read_unaligned((base + GAIN_NAME) as *const [u8; 5]) };
     if name != PS5_GAIN {
@@ -91,6 +91,9 @@ pub(super) unsafe fn install(base: usize) -> Result<(), String> {
         )
     }
     .map_err(|e| format!("the mixer's output step: {e}"))?;
+    if let Err(error) = unsafe { super::speaker::install(base, size) } {
+        tracing::warn!(%error, "controller speaker routing unavailable");
+    }
     HOOKED.store(true, Ordering::Release);
     Ok(())
 }
@@ -117,6 +120,7 @@ unsafe fn pad_haptics(base: usize) -> Option<usize> {
 /// In front of the output step: the `PadHaptics` group's frame into the
 /// ring, then the step as it was.
 extern "system" fn output_step(group: usize) -> usize {
+    unsafe { super::speaker::capture(group) };
     if super::active() && PLAYING.load(Ordering::Relaxed) {
         // SAFETY: the title's group, on its mixer thread, after its mix.
         unsafe {
@@ -431,6 +435,7 @@ mod player {
 
     use super::super::super::lock;
     use super::{Band, PLAYING, RATE, RING, Recorder, stats};
+    use super::super::speaker;
 
     /// `PKEY_Device_FriendlyName`.
     const FRIENDLY_NAME: PROPERTYKEY = PROPERTYKEY {
@@ -554,7 +559,7 @@ mod player {
                 let muted = volume.GetMute().is_ok_and(|m| m.as_bool());
                 if level < 0.995 || muted {
                     tracing::warn!(
-                        "DualSense: haptics: Windows has \"{name}\" at {}%{}; Windows may scale the haptics with it (the PS5 has no such volume): set it to 100% and unmuted (Sound settings; the pad's speaker stays silent either way)",
+                        "DualSense: haptics: Windows has \"{name}\" at {}%{}; Windows may scale the haptics with it (the PS5 has no such volume): set it to 100% and unmuted in Sound settings",
                         (level * 100.0).round(),
                         if muted { " and muted" } else { "" }
                     );
@@ -599,6 +604,7 @@ mod player {
             let size = client.GetBufferSize()?;
             let render: IAudioRenderClient = client.GetService()?;
             client.Start()?;
+            let _speaker_endpoint = speaker::Endpoint::start(rate, channels);
             PLAYING.store(true, Ordering::Release);
             tracing::info!("DualSense: haptics: playing on \"{name}\" channels 3 and 4, nothing above 1.5 kHz (as the PS5 sends them)");
             let mut band = Band::new();
@@ -615,15 +621,16 @@ mod player {
                 }
                 let padding = client.GetCurrentPadding()?;
                 let room = TARGET.min(size).saturating_sub(padding) as usize;
-                let n = {
+                let speaker_frames = room.min(speaker::queued());
+                let haptic_frames = {
                     let mut ring = lock(&RING);
                     if !playing {
-                        if ring.is_empty() {
+                        if ring.is_empty() && speaker_frames == 0 {
                             waiting = None;
                             continue;
                         }
                         let since = *waiting.get_or_insert_with(Instant::now);
-                        if ring.len() < START && since.elapsed() < START_WAIT {
+                        if speaker_frames == 0 && ring.len() < START && since.elapsed() < START_WAIT {
                             continue;
                         }
                         playing = true;
@@ -642,8 +649,10 @@ mod player {
                     }
                     n
                 };
-                let n = if n > 0 {
-                    quiet = 0;
+                let n = if haptic_frames > 0 || speaker_frames > 0 {
+                    let n = haptic_frames.max(speaker_frames);
+                    input[haptic_frames..n].fill([0.0; 2]);
+                    quiet = if haptic_frames > 0 { 0 } else { quiet + n };
                     n
                 } else if padding < LOW {
                     // Nothing came: silence through the filter, keeping the
@@ -667,6 +676,7 @@ mod player {
                         recorder = None;
                     }
                 }
+                speaker::render(&mut out[..n * channels], channels);
                 let data = render.GetBuffer(n as u32)?;
                 if float {
                     std::ptr::copy_nonoverlapping(out.as_ptr(), data.cast::<f32>(), n * channels);

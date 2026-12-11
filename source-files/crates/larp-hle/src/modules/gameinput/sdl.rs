@@ -1,6 +1,6 @@
 //! Host pads through SDL3's gamepad API: XInput's pads, and those XInput
 //! does not see, the DualShock 4 and the DualSense over USB and Bluetooth.
-//! `SDL3.dll` is loaded at run time from the folder `LARP_SDL_PATH` names,
+//! The SDL3 library is loaded at run time from the folder `LARP_SDL_PATH` names,
 //! else from beside the executable; without it, or when SDL's gamepads do
 //! not start, the pads come from XInput (`super::host`). The keyboard is
 //! read as with XInput (`host::keys`).
@@ -58,6 +58,7 @@ const TRIGGER_DOWN: i16 = 16384;
 
 const SDL_INIT_GAMEPAD: u32 = 0x2000;
 /// `SDL_JOYSTICK_CONNECTION_WIRELESS`.
+const SDL_JOYSTICK_CONNECTION_WIRED: c_int = 1;
 const SDL_JOYSTICK_CONNECTION_WIRELESS: c_int = 2;
 
 /// `SDL_GamepadButton` by position (south: Xbox A, PlayStation cross), and
@@ -82,7 +83,7 @@ const BUTTONS: [(c_int, u32); 14] = [
 /// `SDL_GAMEPAD_BUTTON_BACK`: Xbox View, a DualSense's Create.
 const BACK: c_int = 4;
 /// `SDL_GAMEPAD_BUTTON_TOUCHPAD`: the button View is read from on a
-/// DualSense, as GTA VI on a PS5 reads the touchpad click where the Xbox
+/// DualSense, as the title on a PS5 reads the touchpad click where the Xbox
 /// build reads View (the map). Create is the console's own there, never
 /// the game's, so it is given to the title as nothing.
 const DUALSENSE_VIEW: c_int = 20;
@@ -93,7 +94,7 @@ const AXES: usize = 6;
 /// (`SDL_hints.h`).
 const HINTS: [(&CStr, &CStr); 3] = [
     // SDL would set the system timer to 1 ms for the process: the title's
-    // timing would then differ with SDL3.dll there or not.
+    // timing would then depend on whether SDL is loaded.
     (c"SDL_TIMER_RESOLUTION", c"0"),
     // SDL would turn SIGINT and SIGTERM into a quit event nobody here reads
     // (documented for POSIX; set wherever).
@@ -156,7 +157,7 @@ api! {
 }
 
 impl Api {
-    /// `SDL3.dll` from `LARP_SDL_PATH`'s folder or the executable's, and its
+    /// the SDL3 library from `LARP_SDL_PATH`'s folder or the executable's, and its
     /// path.
     fn load() -> Result<(Api, PathBuf), String> {
         let folder = match std::env::var_os("LARP_SDL_PATH").filter(|p| !p.is_empty()) {
@@ -573,7 +574,9 @@ impl Thread<'_> {
             (!path.is_null()).then(|| CStr::from_ptr(path).to_owned())
         };
         // SAFETY: as above.
-        let bluetooth = unsafe { (self.api.get_gamepad_connection_state)(gamepad) } == SDL_JOYSTICK_CONNECTION_WIRELESS;
+        let connection = unsafe { (self.api.get_gamepad_connection_state)(gamepad) };
+        let bluetooth = connection == SDL_JOYSTICK_CONNECTION_WIRELESS;
+        let wired = connection == SDL_JOYSTICK_CONNECTION_WIRED;
         let hid = dualsense::Hid {
             open: self.api.hid_open_path,
             write: self.api.hid_write,
@@ -582,7 +585,7 @@ impl Thread<'_> {
         dualsense::opened(hid, path.clone(), bluetooth);
         Some(DualSense {
             motors: (0, 0),
-            output: dualsense::Output::default(),
+            output: dualsense::Output::with_usb_speaker(wired),
             path,
         })
     }
