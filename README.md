@@ -2,10 +2,10 @@
 
 [![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue.svg)](LICENSE)
 
-**DualSense PS5 Parity** is a patch for the CNF fork of LARP that makes a
-DualSense behave in GTA VI exactly as it does on a PS5: adaptive triggers,
-haptics, rumble, the light bar and the touchpad. It also adds PS5 save support
-and PlayStation button icons.
+**DualSense PS5 Parity** adds adaptive triggers, haptics, rumble, light bar,
+and touchpad support to the CNF fork of LARP. It also adds PS5 save support
+and PlayStation button icons. This branch combines USB controller-speaker
+audio with the R2 route-speed clamp and kickdown.
 
 **This is not a performance mod.** It changes nothing about rendering, frame
 rate or graphics. It only changes how the controller behaves, plus PS5 saves.
@@ -60,7 +60,7 @@ A small Windows app (one exe, nothing to install) for moving saves:
   one; nothing is ever overwritten.
 
 Sending a save back to a PS5 with GarlicTransfer's Data Transfer only works
-when the PS5 has no GTA VI saves, so delete them there first (keep a backup)
+when the PS5 has no saves for the game, so delete them there first (keep a backup)
 and send every save you want in the same transfer.
 
 ---
@@ -92,7 +92,7 @@ and send every save you want in the same transfer.
 
 - The CNF release of LARP, both the source (`src.zip`) and the program
   (`larp.zip`) from the same release. Made for commit `67a25de`.
-- GTA VI "Xbox Series master" (exe hash `b99f876b…`), your own copy.
+- Supported Xbox Series build (SHA-256 prefix `b99f876b…`), your own copy.
 - A DualSense or DualSense Edge, connected by USB.
 - Visual Studio Build Tools (C++) and Rust, to build.
 
@@ -130,7 +130,7 @@ In short:
 
 1. Copy everything in `source-files\` into the CNF source folder, replacing files.
 2. Build with `cargo build --release -p larp`.
-3. Copy `target\release\larp.exe` over `bin\larp.exe` in the CNF folder.
+3. Copy the built runner from `target\release` into the CNF folder’s `bin` directory, replacing the installed runner.
 4. In `bin\launch.ps1`, under `$env:LARP_FRAME_RATE = $opt['frame_rate']`, add:
 
    ```
@@ -201,8 +201,8 @@ Research and testing:
   the PS5's Adaptive Speed Limiter.
 - **LarpCity**: its DualSense support was compared against during testing.
 - **Garlic Saves**: the tool used to extract decrypted PS5 saves.
-- **[alfizari](https://github.com/alfizari/GTA-6-Save-decrypt)**: published
-  GTA VI's save encryption (AES key, counter and integrity trailer); VI Save
+- **[alfizari](https://github.com/alfizari)**: published
+  the game's save encryption (AES key, counter and integrity trailer); VI Save
   Transfer uses those values in its own code.
 
 Licensed under the **GNU General Public License v3.0 or later**, as LARP is.

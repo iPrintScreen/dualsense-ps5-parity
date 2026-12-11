@@ -32,7 +32,7 @@
 //! process [`release`] writes the release report to the pad itself.
 
 mod haptics;
-mod limiter;
+pub(super) mod limiter;
 mod notch;
 mod rumble;
 pub(super) mod speaker;

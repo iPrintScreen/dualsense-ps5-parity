@@ -1,9 +1,8 @@
 VI Save Transfer 1.2.0
 ======================
 
-Moves GTA VI saves between your decrypted PS5 saves (GarlicTransfer) and the
-CNF LARP launcher. One program, nothing to install; double-click
-"VI Save Transfer.exe". Settings are kept in %APPDATA%\VI Save Transfer.
+Moves game saves between your decrypted PS5 saves (GarlicTransfer) and the
+CNF LARP launcher. Open VI Save Transfer directly. Settings are kept in %APPDATA%\VI Save Transfer.
 
 NEW IN 1.2.0
   - Save times are the time the game saved each save (from the save
@@ -16,21 +15,19 @@ NEW IN 1.2.0
     save still shows as the newest after converting.
 
 NEW IN 1.1.0
-  - LARP to PS5 now writes chives.dat the way the game itself stores a save
+  - LARP to PS5 now writes the save archive the way the game itself stores a save
     (encrypted and signed, flags 0x180), the same as your decrypted PS5
     saves. GarlicSaves needs this to encrypt the folder; 1.0.0's plain
-    chives.dat made its workers fail with "Failed to download files".
+    save archive caused download failures.
   - Slots the game saved itself under LARP (stored with the game's
     encryption) can now be converted too; nothing is greyed out any more.
-  - chives.json keeps the exact layout GarlicSaves gave the template save,
+  - The save metadata keeps the exact layout GarlicSaves gave the template save,
     and the save's slot number and SAVEDATA_LIST_PARAM are set to match.
 
 FIRST RUN: OPTIONS
-  CNF launcher save folder    the folder with the SARCnnnn~... slots, e.g.
-                              <CNF>\data\7952987A\saves\0009000000000001\00000000-0000-0000-0000-00007952987a
+  CNF launcher save folder    the folder holding the launcher’s save slots
                               (choosing the CNF folder itself works: the slots are found inside it)
   Decrypted PS5 saves folder  the folder holding your decrypted PS5 save folders
-                              (sdimg_SAVEDATASARC0002 and so on)
   PS5 to LARP output          straight into the CNF save folder (default), or a folder you choose
   LARP to PS5 output          where the PS5 save folders are written
 
@@ -43,8 +40,8 @@ PS5 TO LARP
 
 LARP TO PS5
   Lists the LARP slots. Converted slots are written as decrypted PS5 save
-  folders (sdimg_SAVEDATASARCnnnn: the SARC file, chives.dat, chives.json and
-  sce_sys), the same layout GarlicTransfer gives, so it can encrypt and
+  folders with the save data, archive, metadata, and system files in the
+  layout GarlicTransfer expects, so it can encrypt and
   upload them: open the folder in GarlicTransfer, Save & encrypt, then
   Upload to PS5 with your own account as the target. Numbers already used by
   your decrypted PS5 saves and the output folder are skipped. One of your
@@ -62,5 +59,5 @@ not signed): More info > Run anyway.
 
 CREDITS
   The game's save encryption (AES key, counter and integrity trailer) was
-  worked out and published by alfizari (GTA-6-Save-decrypt); this program
+  worked out and published by alfizari. This program
   uses those published values in its own code.

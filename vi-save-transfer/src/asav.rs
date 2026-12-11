@@ -3,7 +3,7 @@
 //! game writes it on PS5 and Xbox (flags 0x180): the LZ4 block with PKCS#7
 //! padding under AES-256-CTR, then a 32-byte HMAC-SHA-256 trailer over the
 //! header and the ciphertext. The key, counter and HMAC states are the
-//! game's, as published by alfizari (GTA-6-Save-decrypt).
+//! game's, as published by alfizari.
 
 use aes::cipher::{KeyIvInit, StreamCipher};
 use sha2::digest::generic_array::GenericArray;

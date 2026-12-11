@@ -85,7 +85,8 @@ Afterwards, this folder must exist:
    ```
 
 3. When it finishes with "Finished `release` profile" and no red `error:` lines,
-   copy the built runner from the source release output into the CNF binary directory, replacing the runner there.
+   copy the built runner from `<source folder>\target\release` into
+   `<CNF folder>\bin`, replacing the installed runner.
 
 ### Step 5: Configure the launcher
 
@@ -105,7 +106,10 @@ $env:LARP_PROMPTS = "playstation"
 - `LARP_PATCH` lets the game load the PS5 saves.
 - `LARP_PROMPTS` turns on the PlayStation button icons.
 
-The DualSense features need no setting; they switch on whenever a DualSense is connected.
+The DualSense features switch on when a DualSense is connected. With one
+DualSense connected, hold R2 at the driving detent to use the unscaled route
+speed where the title supplies one. Press through the detent to request full
+throttle.
 
 ### Step 6: Set up Windows sound
 

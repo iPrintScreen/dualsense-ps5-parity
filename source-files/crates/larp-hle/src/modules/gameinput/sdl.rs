@@ -537,11 +537,17 @@ impl Thread<'_> {
     /// The open pads' states into the snapshot.
     fn read(&mut self) {
         let mut changed = [None; PADS];
+        let mut r2 = None;
+        let mut dualsense_count = 0;
         for (slot, pad) in self.pads.iter_mut().enumerate() {
             let Some(pad) = pad else {
                 continue;
             };
             let raw = Raw::read(&self.api, pad.gamepad, pad.dualsense.is_some());
+            if pad.dualsense.is_some() {
+                dualsense_count += 1;
+                r2 = Some(raw.state().right_trigger);
+            }
             if raw != pad.raw {
                 pad.raw = raw;
                 self.changes[slot] = self.changes[slot].wrapping_add(1);
@@ -552,6 +558,7 @@ impl Thread<'_> {
                 });
             }
         }
+        dualsense::limiter::record_r2(if dualsense_count == 1 { r2 } else { None });
         if changed.iter().any(Option::is_some) {
             let mut snapshot = lock(&self.shared.pads);
             for (slot, pad) in changed.into_iter().enumerate() {
@@ -595,6 +602,8 @@ impl Thread<'_> {
     /// DualSense gets a report when its motors, triggers or light bar change.
     fn rumble(&mut self) {
         let asked = std::mem::take(&mut *lock(&self.shared.rumble));
+        let single_dualsense = self.pads.iter().flatten()
+            .filter(|pad| pad.dualsense.is_some()).count() == 1;
         for (slot, pad) in self.pads.iter_mut().enumerate() {
             let Some(pad) = pad else {
                 continue;
@@ -608,6 +617,9 @@ impl Thread<'_> {
                 };
                 // SAFETY: an open gamepad and our report.
                 if unsafe { (self.api.send_gamepad_effect)(pad.gamepad, report.as_ptr().cast(), report.len() as c_int) } {
+                    if single_dualsense {
+                        dualsense::limiter::record_r2_effect(&report);
+                    }
                     ds.output.delivered();
                 } else {
                     ds.output.refused();

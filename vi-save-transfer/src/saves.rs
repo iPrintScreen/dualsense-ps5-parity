@@ -4,11 +4,8 @@
 //!   `0` (an `ASAV` file: the `JSAV` body as the game stores it, or plain
 //!   LZ4 in slots this tool made, `asav`), `1` (the container's checksums)
 //!   and `manifest`.
-//! - Decrypted PS5 save (as GarlicTransfer writes it): a folder such as
-//!   `sdimg_SAVEDATASARC0002\` holding `SARC0002` (the plain `JSAV` body),
-//!   `chives.dat` (`SLAYER1` record wrapping the same save as the game's own
-//!   encrypted `ASAV` file, which GarlicSaves needs to encrypt it),
-//!   `chives.json` and `sce_sys\` (`param.sfo`, `keystone`, `icon0.png`).
+//! - Decrypted PS5 save (as GarlicTransfer writes it): a folder holding the
+//!   plain save body, a wrapped encrypted save archive, and system metadata.
 //!
 //! The header checksum, the container checksums and the LZ4 packing are the
 //! ones the earlier `ps5-to-larp.js` converter used, which the game accepts.
@@ -83,7 +80,7 @@ fn slot_name(id: u32) -> String {
 }
 
 /// `SARCnnnn` at the end of a name (`SARC0002`, `SAVEDATASARC0002`,
-/// `sdimg_SAVEDATASARC0002`, `SARC0002~f3a9...`).
+/// a decrypted save folder or a launcher slot folder).
 pub fn sarc_id(name: &str) -> Option<u32> {
     let at = name.rfind("SARC")?;
     let digits = name.get(at + 4..at + 8)?;
@@ -296,7 +293,7 @@ fn find_body(folder: &Path) -> Option<PathBuf> {
     })
 }
 
-/// The game's `ASAV` header in a PS5 save's `chives.dat`.
+/// The game's `ASAV` header in the PS5 save archive.
 fn ps5_header(folder: &Path) -> Option<Vec<u8>> {
     let mut head = vec![0u8; 0x400];
     let mut f = fs::File::open(folder.join("chives.dat")).ok()?;
@@ -306,7 +303,7 @@ fn ps5_header(folder: &Path) -> Option<Vec<u8>> {
     head.get(at..at + HEADER).map(<[u8]>::to_vec)
 }
 
-/// The save's name from `chives.dat` (its `ASAV` header), else `param.sfo`'s
+/// The save's name from the archive header, else `param.sfo`'s
 /// subtitle.
 fn ps5_display(folder: &Path, hdr: Option<&[u8]>) -> Option<String> {
     if let Some(n) = hdr.map(|h| utf16_name(&h[0x28..0x128])).filter(|n| !n.is_empty()) {
@@ -516,7 +513,7 @@ fn larp_body(slot: &LarpSlot) -> Result<(Vec<u8>, Vec<u8>)> {
     Ok((f0[..HEADER].to_vec(), body))
 }
 
-/// LARP slot -> new decrypted PS5 save folder `sdimg_SAVEDATASARC<id>` in
+/// LARP slot -> new decrypted PS5 save folder in
 /// `out`, laid out as GarlicTransfer's decrypted saves, with `template` (a
 /// decrypted PS5 save) giving `sce_sys` and the PS5 header.
 pub fn larp_to_ps5(slot: &LarpSlot, out: &Path, template: &Ps5Save, id: u32) -> Result<PathBuf> {
@@ -567,7 +564,7 @@ pub fn larp_to_ps5(slot: &LarpSlot, out: &Path, template: &Ps5Save, id: u32) -> 
     chives.extend_from_slice(&(record.len() as u64).to_le_bytes());
     chives.extend_from_slice(&record);
 
-    // chives.json: the template's own text with this save's folder names.
+    // Reuse the template metadata with the folder names for this save.
     let json = json_t
         .replace(&format!("\"{old_dir}\""), &format!("\"{dir_name}\""))
         .replace(&format!("\"sdimg_{old_dir}\""), &format!("\"sdimg_{dir_name}\""))
