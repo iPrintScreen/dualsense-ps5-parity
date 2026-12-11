@@ -15,6 +15,7 @@
 //!   channels each frame; a thread of ours plays them on channels 3 and 4
 //!   (the actuators) of the pad's 4-channel USB audio endpoint through
 //!   WASAPI. The speaker has its own mono mix and uses USB channel 2.
+//!   `LARP_HAPTICS_GAIN_DB` adds an optional grip-only gain before filtering.
 //! - What the actuators get: the DualSense runs its actuators from 3 kHz
 //!   samples and takes every 16th sample of the 48 kHz USB stream without
 //!   filtering it first (DS5Dongle's measurement: tones above 1.5 kHz fold
@@ -68,6 +69,15 @@ static ROAD_LAYERS_ACTIVE: AtomicBool = AtomicBool::new(false);
 static RING: Mutex<VecDeque<[f32; 2]>> = Mutex::new(VecDeque::new());
 /// The most frames kept waiting (50 ms); older ones are dropped.
 const BACKLOG: usize = 2400;
+
+#[cfg(any(windows, test))]
+fn grip_gain_db(value: Option<&str>) -> f32 {
+    value
+        .and_then(|text| text.trim().parse::<f32>().ok())
+        .filter(|db| db.is_finite())
+        .unwrap_or(0.0)
+        .clamp(-24.0, 24.0)
+}
 
 /// Points the gain's read at the PS5's name and hooks the output step.
 ///
@@ -548,6 +558,10 @@ mod player {
             tracing::warn!("DualSense: haptics: no COM ({e}); not played");
             return;
         }
+        let gain_setting = std::env::var("LARP_HAPTICS_GAIN_DB").ok();
+        let gain_db = super::grip_gain_db(gain_setting.as_deref());
+        let grip_gain = 10.0_f32.powf(gain_db / 20.0);
+        tracing::info!(gain_db, "DualSense: extra USB grip haptics gain");
         let mut told = false;
         loop {
             if super::super::RELEASING.load(Ordering::Acquire) {
@@ -559,7 +573,7 @@ mod player {
                     Ok(Some((device, name))) => {
                         told = false;
                         // SAFETY: as above.
-                        let played = unsafe { play(&device, &name) };
+                        let played = unsafe { play(&device, &name, grip_gain) };
                         PLAYING.store(false, Ordering::Release);
                         lock(&RING).clear();
                         match played {
@@ -649,7 +663,7 @@ mod player {
 
     /// Plays until the pad goes or the process ends; false when the
     /// endpoint's format is not one it plays.
-    unsafe fn play(device: &IMMDevice, name: &str) -> windows::core::Result<bool> {
+    unsafe fn play(device: &IMMDevice, name: &str, grip_gain: f32) -> windows::core::Result<bool> {
         // SAFETY: COM calls with what is built here; the render buffer is
         // written between `GetBuffer` and `ReleaseBuffer` only.
         unsafe {
@@ -736,7 +750,7 @@ mod player {
                 };
                 out[..n * channels].fill(0.0);
                 for (frame, o) in input[..n].iter().zip(out.chunks_exact_mut(channels)) {
-                    let sent = band.push(*frame);
+                    let sent = band.push(frame.map(|sample| sample * grip_gain));
                     o[2] = sent[0];
                     o[3] = sent[1];
                     if let Some(r) = recorder.as_mut()
@@ -772,6 +786,17 @@ mod player {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn grip_gain_defaults_to_unity_and_bounds_finite_overrides() {
+        for setting in [None, Some(""), Some("bad"), Some("NaN"), Some("inf")] {
+            assert_eq!(grip_gain_db(setting), 0.0);
+        }
+        assert_eq!(grip_gain_db(Some(" 3.5 ")), 3.5);
+        assert_eq!(grip_gain_db(Some("-6")), -6.0);
+        assert_eq!(grip_gain_db(Some("-40")), -24.0);
+        assert_eq!(grip_gain_db(Some("40")), 24.0);
+    }
 
     /// The gain at `hz` of what [`Band`] gives the pad, read the way the
     /// pad reads it (every 16th sample), against the input's.

@@ -173,6 +173,8 @@ Add any of these to `launch.ps1` the same way as in step 5:
 | `$env:LARP_PROMPTS = "keys"` | Keyboard key caps instead of PlayStation icons (remove the line for Xbox icons) |
 | `$env:LARP_DS_LOG = "1"` | Writes what is sent to the controller into play.log four times a second (for bug reports) |
 | `$env:LARP_DS_RECORD = "1"` | Records the first six minutes of haptics to `dualsense_haptics.wav` in the CNF folder (for bug reports) |
+| `$env:LARP_HAPTICS_GAIN_DB = "3"` | Adds 3 dB to USB grip haptics. The default is 0 dB of extra gain, with a range of −24 to +24 dB. Use a negative value to reduce it. |
+| `$env:LARP_HAPTICS_PS5_LAYERS = "0"` | Disables the extra PS5 road haptics layers. They are enabled by default while compatible USB playback is active. |
 | `$env:LARP_DS_SPEED_LIMITER = "0"` | Turns off the Adaptive Speed Limiter and the R2 notch, like switching Adaptive Speed Limiter off in the PS5's controller settings |
 
 ---
